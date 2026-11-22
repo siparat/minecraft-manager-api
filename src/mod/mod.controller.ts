@@ -191,7 +191,7 @@ export class ModController {
 		return mod;
 	}
 
-	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.MANAGER]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.MANAGER, UserRole.PARTNER]))
 	@UsePipes(ZodValidationPipe)
 	@Delete(':id')
 	async delete(@Param('id', ParseIntPipe) id: number, @UserInfo() user: User): Promise<void> {

@@ -53,4 +53,19 @@ export class UserController {
 		Logger.log(`Создан менеджер с именем ${user.username}`);
 		return user;
 	}
+
+	@ApiOperation({ summary: 'Создание партнёра (видит и меняет только свои приложения)' })
+	@ApiBody({
+		required: true,
+		examples: { 'Создание партнёра': { value: { username: 'username', password: 'password' } } }
+	})
+	@ApiTags('for-admin')
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN]))
+	@UsePipes(ZodValidationPipe)
+	@Post('partner')
+	async createPartnerAccount(@Body() dto: CreateBuilderAccountDto): Promise<UserEntity> {
+		const user = await this.userService.createPartnerAccount(dto);
+		Logger.log(`Создан партнёр с именем ${user.username}`);
+		return user;
+	}
 }

@@ -3,7 +3,7 @@ import { PolicyEntity } from './entities/policy.entity';
 import { ZodValidationPipe } from 'nestjs-zod';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { RoleGuard } from 'src/user/guards/role.guard';
-import { assertManagerOwnsResource } from 'src/user/utils/assert-manager-owns-resource.util';
+import { assertOwnsResource } from 'src/user/utils/assert-owns-resource.util';
 import { User, UserRole } from 'generated/prisma';
 import { UserInfo } from 'src/decorators/user-info.decorator';
 import { CreatePolicyDto } from './dto/create-policy.dto';
@@ -55,14 +55,14 @@ export class PolicyController {
 		res.send(policy.content);
 	}
 
-	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.MANAGER]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.MANAGER, UserRole.PARTNER]))
 	@UsePipes(ZodValidationPipe)
 	@Post()
 	async create(@Body() dto: CreatePolicyDto, @UserInfo() user: User): Promise<PolicyEntity> {
 		return this.policyService.createPolicy(dto, user.id);
 	}
 
-	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.MANAGER]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.MANAGER, UserRole.PARTNER]))
 	@UsePipes(ZodValidationPipe)
 	@Put(':slug')
 	async update(
@@ -76,7 +76,7 @@ export class PolicyController {
 		return this.policyService.updatePolicy(slug, dto, user);
 	}
 
-	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.MANAGER]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.MANAGER, UserRole.PARTNER]))
 	@Delete(':slug')
 	async delete(@Param('slug') slug: string | undefined, @UserInfo() user: User): Promise<void> {
 		if (!slug) {
@@ -86,7 +86,7 @@ export class PolicyController {
 		if (!existedPolicy) {
 			throw new PolicyNotFoundException(slug);
 		}
-		assertManagerOwnsResource(user, existedPolicy.createdById);
+		assertOwnsResource(user, existedPolicy.createdById);
 		return this.policyRepository.delete(slug);
 	}
 }

@@ -9,7 +9,7 @@ import { DeeplGateway } from 'src/integrations/deepl/deepl.gateway';
 import { ConfigService } from '@nestjs/config';
 import { Mod, ModReactionType, User, UserRole } from 'generated/prisma';
 import { ParserService } from 'src/parser/parser.service';
-import { assertManagerOwnsResource } from 'src/user/utils/assert-manager-owns-resource.util';
+import { assertOwnsResource } from 'src/user/utils/assert-owns-resource.util';
 
 @Injectable()
 export class ModService {
@@ -147,10 +147,13 @@ export class ModService {
 		if (!mod) {
 			throw new NotFoundException(ModErrorMessages.NOT_FOUND);
 		}
-		assertManagerOwnsResource(actor, mod.createdById);
+		assertOwnsResource(actor, mod.createdById);
 		// Удаление мода каскадно убирает его из всех приложений, поэтому менеджер не может удалить мод,
 		// который стоит в чужих приложениях
-		if (actor.role === UserRole.MANAGER && (await this.modRepository.countAppsNotOwnedBy(id, actor.id))) {
+		if (
+			([UserRole.MANAGER, UserRole.PARTNER] as UserRole[]).includes(actor.role) &&
+			(await this.modRepository.countAppsNotOwnedBy(id, actor.id))
+		) {
 			throw new ForbiddenException(ModErrorMessages.USED_IN_FOREIGN_APPS);
 		}
 

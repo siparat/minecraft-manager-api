@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { User } from 'generated/prisma';
-import { assertManagerOwnsResource } from 'src/user/utils/assert-manager-owns-resource.util';
+import { assertOwnsResource } from 'src/user/utils/assert-owns-resource.util';
 import { PolicyEntity } from './entities/policy.entity';
 import { CreatePolicyDto } from './dto/create-policy.dto';
 import { PolicyRepository } from './repositories/policy.repository';
@@ -27,7 +27,7 @@ export class PolicyService {
 		if (!existedPolicy) {
 			throw new PolicyNotFoundException(slug);
 		}
-		assertManagerOwnsResource(actor, existedPolicy.createdById);
+		assertOwnsResource(actor, existedPolicy.createdById);
 		if (dto.slug && slug !== dto.slug) {
 			const policyWithNewSlug = await this.policyRepository.findBySlug(dto.slug);
 			if (policyWithNewSlug) {
