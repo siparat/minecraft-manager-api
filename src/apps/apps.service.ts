@@ -14,7 +14,7 @@ import { AppsErrorMessages } from './apps.constants';
 import { AppTranslationEntity } from './entities/app-translation.entity';
 import { AppsRepository } from './repositories/apps.repository';
 import { AppAd, AppStatus, AppTranslation, IssueStatus, User } from 'generated/prisma';
-import { assertManagerOwnsResource } from 'src/user/utils/assert-manager-owns-resource.util';
+import { assertOwnsResource, assertPartnerOwnsResource } from 'src/user/utils/assert-owns-resource.util';
 import { UpdateAppDto } from './dto/update-app.dto';
 import { AppWithTranslations } from './interfaces/app.interface';
 import { AppIssueEntity } from './entities/app-issue.entity';
@@ -68,7 +68,7 @@ export class AppsService {
 		if (!app) {
 			throw new NotFoundException(AppsErrorMessages.NOT_FOUND);
 		}
-		assertManagerOwnsResource(actor, app.createdById);
+		assertOwnsResource(actor, app.createdById);
 
 		if (otherDto.packageName) {
 			const existedApp = await this.appsRepository.findByPackageName(otherDto.packageName);
@@ -110,7 +110,7 @@ export class AppsService {
 		if (!app) {
 			throw new NotFoundException(AppsErrorMessages.NOT_FOUND);
 		}
-		assertManagerOwnsResource(actor, app.createdById);
+		assertOwnsResource(actor, app.createdById);
 
 		await this.appsRepository.deleteById(appId);
 	}
@@ -237,7 +237,7 @@ export class AppsService {
 		if (!app) {
 			throw new NotFoundException(AppsErrorMessages.NOT_FOUND);
 		}
-		assertManagerOwnsResource(actor, app.createdById);
+		assertOwnsResource(actor, app.createdById);
 
 		const appEntity = new AppEntity({ ...app, status });
 		await this.appsRepository.update(appId, appEntity);
@@ -249,6 +249,7 @@ export class AppsService {
 		if (!app) {
 			throw new NotFoundException(AppsErrorMessages.NOT_FOUND);
 		}
+		assertPartnerOwnsResource(actor, app.createdById);
 
 		const mod = await this.modRepository.findById(modId);
 		if (!mod) {

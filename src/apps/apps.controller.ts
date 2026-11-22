@@ -29,8 +29,9 @@ import {
 import { App, AppAd, AppIssue, AppStatus, IssueStatus, Language, Mod, Prisma, User, UserRole } from 'generated/prisma';
 import { ZodValidationPipe } from 'nestjs-zod';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from 'src/auth/guards/optional-jwt-auth.guard';
 import { ExcludeRoleGuard, RoleGuard } from 'src/user/guards/role.guard';
-import { assertManagerOwnsResource } from 'src/user/utils/assert-manager-owns-resource.util';
+import { assertOwnsResource, assertPartnerOwnsResource } from 'src/user/utils/assert-owns-resource.util';
 import { CreateAppDto } from './dto/create-app.dto';
 import { AppEntity } from './entities/app.entity';
 import { AppsService } from './apps.service';
@@ -76,23 +77,25 @@ export class AppsController {
 		return this.languageRepository.getAllLanguages();
 	}
 
+	@UseGuards(OptionalJwtAuthGuard)
 	@Get()
-	async getAllApps(@Headers('Language') lanugageCode?: string): Promise<App[]> {
-		return this.appsRepository.getAll(lanugageCode);
+	async getAllApps(@UserInfo() user?: User, @Headers('Language') lanugageCode?: string): Promise<App[]> {
+		return this.appsRepository.getAll(lanugageCode, user);
 	}
 
 	@ApiTags('for-builders')
 	@ApiOperation({ summary: 'Получение информации о приложении' })
+	@UseGuards(OptionalJwtAuthGuard)
 	@Get(':id')
-	async getById(@Param('id', ParseIntPipe) id: number): Promise<AppFullInfo | null> {
+	async getById(@Param('id', ParseIntPipe) id: number, @UserInfo() user?: User): Promise<AppFullInfo | null> {
 		const app = await this.appsRepository.findById(id);
-		if (!app) {
+		if (!app || (user?.role === UserRole.PARTNER && app.createdById !== user.id)) {
 			throw new NotFoundException(AppsErrorMessages.NOT_FOUND);
 		}
 		return app;
 	}
 
-	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.MANAGER]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.MANAGER, UserRole.PARTNER]))
 	@UsePipes(ZodValidationPipe)
 	@Post()
 	async createApp(@Body() dto: CreateAppDto, @UserInfo() user: User): Promise<AppEntity> {
@@ -101,7 +104,7 @@ export class AppsController {
 		return app;
 	}
 
-	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.MANAGER]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.MANAGER, UserRole.PARTNER]))
 	@UsePipes(ZodValidationPipe)
 	@Put(':id')
 	async updateApp(
@@ -114,7 +117,7 @@ export class AppsController {
 		return app;
 	}
 
-	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.MANAGER]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.MANAGER, UserRole.PARTNER]))
 	@Delete(':id')
 	async deleteApp(@Param('id', ParseIntPipe) appId: number, @UserInfo() user: User): Promise<void> {
 		const app = await this.appsService.deleteApp(appId, user);
@@ -149,10 +152,15 @@ export class AppsController {
 	@Get(':id/issue')
 	async searchIssues(
 		@Param('id', ParseIntPipe) appId: number,
+		@UserInfo() user: User,
 		@Query('take', new ParseIntPipe({ optional: true })) take: number = 20,
 		@Query('skip', new ParseIntPipe({ optional: true })) skip: number = 0,
 		@Query('status', new ParseEnumPipe(IssueStatus, { optional: true })) status?: IssueStatus
 	): Promise<AppIssue[]> {
+		const app = await this.appsRepository.findById(appId);
+		if (!app || (user.role === UserRole.PARTNER && app.createdById !== user.id)) {
+			throw new NotFoundException(AppsErrorMessages.NOT_FOUND);
+		}
 		take = Math.max(0, take);
 		skip = Math.max(0, skip);
 		return this.appIssueRepository.search(appId, take, skip, status);
@@ -160,9 +168,9 @@ export class AppsController {
 
 	@UseGuards(JwtAuthGuard)
 	@Get(':id/issue/counts')
-	async getIssueCounts(@Param('id', ParseIntPipe) appId: number): Promise<AppIssuesCounts> {
+	async getIssueCounts(@Param('id', ParseIntPipe) appId: number, @UserInfo() user: User): Promise<AppIssuesCounts> {
 		const app = await this.appsRepository.findById(appId);
-		if (!app) {
+		if (!app || (user.role === UserRole.PARTNER && app.createdById !== user.id)) {
 			throw new NotFoundException(AppsErrorMessages.NOT_FOUND);
 		}
 
@@ -174,13 +182,13 @@ export class AppsController {
 		return this.appsService.getAds(appId);
 	}
 
-	@UseGuards(JwtAuthGuard, new ExcludeRoleGuard([UserRole.MANAGER]))
+	@UseGuards(JwtAuthGuard, new ExcludeRoleGuard([UserRole.MANAGER, UserRole.PARTNER]))
 	@Get(':appId/ads/export')
 	async exportAds(@Param('appId', ParseIntPipe) appId: number): Promise<AppAdDto[]> {
 		return this.appsService.getAds(appId);
 	}
 
-	@UseGuards(JwtAuthGuard, new ExcludeRoleGuard([UserRole.MANAGER]))
+	@UseGuards(JwtAuthGuard, new ExcludeRoleGuard([UserRole.MANAGER, UserRole.PARTNER]))
 	@ApiBody({
 		schema: {
 			example: [
@@ -205,7 +213,7 @@ export class AppsController {
 		return this.appsService.getAd(appId, adId);
 	}
 
-	@UseGuards(JwtAuthGuard, new ExcludeRoleGuard([UserRole.MANAGER]))
+	@UseGuards(JwtAuthGuard, new ExcludeRoleGuard([UserRole.MANAGER, UserRole.PARTNER]))
 	@ApiBody({
 		schema: {
 			example: { adId: 'inter_main', label: 'Main interstitial', isEnabled: true }
@@ -216,7 +224,7 @@ export class AppsController {
 		return this.appsService.createAd(appId, dto);
 	}
 
-	@UseGuards(JwtAuthGuard, new ExcludeRoleGuard([UserRole.MANAGER]))
+	@UseGuards(JwtAuthGuard, new ExcludeRoleGuard([UserRole.MANAGER, UserRole.PARTNER]))
 	@ApiBody({
 		schema: {
 			example: { label: 'Main interstitial', isEnabled: false }
@@ -231,7 +239,7 @@ export class AppsController {
 		return this.appsService.updateAd(appId, adId, dto);
 	}
 
-	@UseGuards(JwtAuthGuard, new ExcludeRoleGuard([UserRole.MANAGER]))
+	@UseGuards(JwtAuthGuard, new ExcludeRoleGuard([UserRole.MANAGER, UserRole.PARTNER]))
 	@Delete(':appId/ads/:adId')
 	async deleteAd(@Param('appId', ParseIntPipe) appId: number, @Param('adId') adId: string): Promise<void> {
 		return this.appsService.deleteAd(appId, adId);
@@ -441,14 +449,19 @@ export class AppsController {
 	}
 
 	@HttpCode(HttpStatus.OK)
-	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.MANAGER]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.MANAGER, UserRole.PARTNER]))
 	@UsePipes(ZodValidationPipe)
 	@Post(':appId/mod/order/set')
-	async setModsOrder(@Body() { order }: SetOrderDto, @Param('appId', ParseIntPipe) appId: number): Promise<void> {
+	async setModsOrder(
+		@Body() { order }: SetOrderDto,
+		@Param('appId', ParseIntPipe) appId: number,
+		@UserInfo() user: User
+	): Promise<void> {
 		const app = await this.appsRepository.findById(appId);
 		if (!app) {
 			throw new NotFoundException(AppsErrorMessages.NOT_FOUND);
 		}
+		assertPartnerOwnsResource(user, app.createdById);
 		await this.appsRepository.setModsOrder(appId, order);
 	}
 
@@ -543,7 +556,7 @@ export class AppsController {
 		if (!app) {
 			throw new NotFoundException(AppsErrorMessages.NOT_FOUND);
 		}
-		assertManagerOwnsResource(user, app.createdById);
+		assertOwnsResource(user, app.createdById);
 		const uploadedFile = await this.fileService.saveFile(file);
 		if (app.apk) {
 			const filename = app.apk.split('/').pop();
@@ -568,7 +581,7 @@ export class AppsController {
 		if (!app) {
 			throw new NotFoundException(AppsErrorMessages.NOT_FOUND);
 		}
-		assertManagerOwnsResource(user, app.createdById);
+		assertOwnsResource(user, app.createdById);
 		const uploadedFile = await this.fileService.saveFile(file);
 		if (app.firebaseFile) {
 			const filename = app.firebaseFile.split('/').pop();
@@ -597,7 +610,7 @@ export class AppsController {
 		if (!app) {
 			throw new NotFoundException(AppsErrorMessages.NOT_FOUND);
 		}
-		assertManagerOwnsResource(user, app.createdById);
+		assertOwnsResource(user, app.createdById);
 		const uploadedFile = await this.fileService.saveFile(file);
 		if (app.bundle) {
 			const filename = app.bundle.split('/').pop();
@@ -627,7 +640,7 @@ export class AppsController {
 			throw new NotFoundException(AppsErrorMessages.NOT_FOUND);
 		}
 
-		assertManagerOwnsResource(user, app.createdById);
+		assertOwnsResource(user, app.createdById);
 		const result: string[] = [];
 
 		for (const file of files) {

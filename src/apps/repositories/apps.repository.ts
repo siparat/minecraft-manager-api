@@ -1,5 +1,5 @@
 import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
-import { App, AppAd, AppTranslation, Mod } from 'generated/prisma';
+import { App, AppAd, AppTranslation, Mod, User, UserRole } from 'generated/prisma';
 import { DatabaseService } from 'src/database/database.service';
 import { AppEntity } from '../entities/app.entity';
 import { AppFullInfo, AppWithTranslations } from '../interfaces/app.interface';
@@ -60,8 +60,9 @@ export class AppsRepository {
 		}
 	}
 
-	getAll(lanugageCode?: string): Promise<AppWithTranslations[]> {
+	getAll(lanugageCode?: string, actor?: User): Promise<AppWithTranslations[]> {
 		return this.database.app.findMany({
+			where: actor?.role === UserRole.PARTNER ? { createdById: actor.id } : undefined,
 			include: {
 				sdk: {
 					select: { isAdsEnabled: true, isInterAdsEnabled: true, isNativeAdsEnabled: true, isOpenAdsEnabled: true }

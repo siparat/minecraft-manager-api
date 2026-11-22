@@ -17,6 +17,10 @@ export class UserService {
 		return this.createAccount(dto, UserRole.MANAGER);
 	}
 
+	async createPartnerAccount(dto: CreateBuilderAccountDto): Promise<UserEntity> {
+		return this.createAccount(dto, UserRole.PARTNER);
+	}
+
 	private async createAccount(dto: CreateBuilderAccountDto, role: UserRole): Promise<UserEntity> {
 		const userIsExist = await this.userRepository.findByUsername(dto.username);
 		if (userIsExist) {
