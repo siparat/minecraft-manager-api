@@ -30,7 +30,7 @@ import { App, AppAd, AppIssue, AppStatus, IssueStatus, Language, Mod, Prisma, Us
 import { ZodValidationPipe } from 'nestjs-zod';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from 'src/auth/guards/optional-jwt-auth.guard';
-import { ExcludeRoleGuard, RoleGuard } from 'src/user/guards/role.guard';
+import { RoleGuard } from 'src/user/guards/role.guard';
 import { assertOwnsResource, assertPartnerOwnsResource } from 'src/user/utils/assert-owns-resource.util';
 import { CreateAppDto } from './dto/create-app.dto';
 import { AppEntity } from './entities/app.entity';
@@ -72,6 +72,17 @@ export class AppsController {
 		private modRepository: ModRepository,
 		private fileService: FileService
 	) {}
+
+	// Партнёр может управлять рекламой и настройками только созданных им приложений
+	private async assertPartnerOwnsApp(appId: number, user: User): Promise<void> {
+		if (user.role !== UserRole.PARTNER) {
+			return;
+		}
+		const app = await this.appsRepository.findById(appId);
+		if (!app || app.createdById !== user.id) {
+			throw new NotFoundException(AppsErrorMessages.NOT_FOUND);
+		}
+	}
 
 	@Get('languages')
 	getAllLanguages(): Promise<Language[]> {
@@ -183,13 +194,14 @@ export class AppsController {
 		return this.appsService.getAds(appId);
 	}
 
-	@UseGuards(JwtAuthGuard, new ExcludeRoleGuard([UserRole.MANAGER, UserRole.PARTNER]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.BUILDER, UserRole.PARTNER]))
 	@Get(':appId/ads/export')
-	async exportAds(@Param('appId', ParseIntPipe) appId: number): Promise<AppAdDto[]> {
+	async exportAds(@Param('appId', ParseIntPipe) appId: number, @UserInfo() user: User): Promise<AppAdDto[]> {
+		await this.assertPartnerOwnsApp(appId, user);
 		return this.appsService.getAds(appId);
 	}
 
-	@UseGuards(JwtAuthGuard, new ExcludeRoleGuard([UserRole.MANAGER, UserRole.PARTNER]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.BUILDER, UserRole.PARTNER]))
 	@ApiBody({
 		schema: {
 			example: [
@@ -199,7 +211,12 @@ export class AppsController {
 		}
 	})
 	@Post(':appId/ads/import')
-	async importAds(@Param('appId', ParseIntPipe) appId: number, @Body() ads: AppAd[]): Promise<{ count: number }> {
+	async importAds(
+		@Param('appId', ParseIntPipe) appId: number,
+		@Body() ads: AppAd[],
+		@UserInfo() user: User
+	): Promise<{ count: number }> {
+		await this.assertPartnerOwnsApp(appId, user);
 		return this.appsService.importAds(appId, ads);
 	}
 
@@ -214,18 +231,23 @@ export class AppsController {
 		return this.appsService.getAd(appId, adId);
 	}
 
-	@UseGuards(JwtAuthGuard, new ExcludeRoleGuard([UserRole.MANAGER, UserRole.PARTNER]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.BUILDER, UserRole.PARTNER]))
 	@ApiBody({
 		schema: {
 			example: { adId: 'inter_main', label: 'Main interstitial', isEnabled: true }
 		}
 	})
 	@Post(':appId/ads')
-	async createAd(@Param('appId', ParseIntPipe) appId: number, @Body() dto: AppAd): Promise<AppAdDto> {
+	async createAd(
+		@Param('appId', ParseIntPipe) appId: number,
+		@Body() dto: AppAd,
+		@UserInfo() user: User
+	): Promise<AppAdDto> {
+		await this.assertPartnerOwnsApp(appId, user);
 		return this.appsService.createAd(appId, dto);
 	}
 
-	@UseGuards(JwtAuthGuard, new ExcludeRoleGuard([UserRole.MANAGER, UserRole.PARTNER]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.BUILDER, UserRole.PARTNER]))
 	@ApiBody({
 		schema: {
 			example: { label: 'Main interstitial', isEnabled: false }
@@ -235,14 +257,21 @@ export class AppsController {
 	async updateAd(
 		@Param('appId', ParseIntPipe) appId: number,
 		@Param('adId') adId: string,
-		@Body() dto: Partial<Pick<AppAdDto, 'label' | 'isEnabled'>>
+		@Body() dto: Partial<Pick<AppAdDto, 'label' | 'isEnabled'>>,
+		@UserInfo() user: User
 	): Promise<AppAdDto> {
+		await this.assertPartnerOwnsApp(appId, user);
 		return this.appsService.updateAd(appId, adId, dto);
 	}
 
-	@UseGuards(JwtAuthGuard, new ExcludeRoleGuard([UserRole.MANAGER, UserRole.PARTNER]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.BUILDER, UserRole.PARTNER]))
 	@Delete(':appId/ads/:adId')
-	async deleteAd(@Param('appId', ParseIntPipe) appId: number, @Param('adId') adId: string): Promise<void> {
+	async deleteAd(
+		@Param('appId', ParseIntPipe) appId: number,
+		@Param('adId') adId: string,
+		@UserInfo() user: User
+	): Promise<void> {
+		await this.assertPartnerOwnsApp(appId, user);
 		return this.appsService.deleteAd(appId, adId);
 	}
 
@@ -532,39 +561,48 @@ export class AppsController {
 	}
 
 	@UsePipes(ZodValidationPipe)
-	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.PARTNER]))
 	@Put(':id/sdk')
-	async updateSdk(@Body() dto: UpdateSdkDto, @Param('id', ParseIntPipe) appId: number): Promise<AppSdkEntity> {
+	async updateSdk(
+		@Body() dto: UpdateSdkDto,
+		@Param('id', ParseIntPipe) appId: number,
+		@UserInfo() user: User
+	): Promise<AppSdkEntity> {
+		await this.assertPartnerOwnsApp(appId, user);
 		return this.appsService.updateSdk(appId, dto);
 	}
 
-	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.PARTNER]))
 	@Post(':id/sdk/ads/toggle')
 	async toggleViewAds(@Param('id', ParseIntPipe) appId: number, @UserInfo() user: User): Promise<AppSdkEntity> {
+		await this.assertPartnerOwnsApp(appId, user);
 		const sdk = await this.appsService.toggleViewAds(appId);
 		Logger.log(`[${user.username}] Реклама приложения ${appId} была переключена`);
 		return sdk;
 	}
 
-	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.PARTNER]))
 	@Post(':id/sdk/ads/open/toggle')
 	async toggleViewOpenAds(@Param('id', ParseIntPipe) appId: number, @UserInfo() user: User): Promise<AppSdkEntity> {
+		await this.assertPartnerOwnsApp(appId, user);
 		const sdk = await this.appsService.toggleViewAds(appId, 'open');
 		Logger.log(`[${user.username}] Open реклама приложения ${appId} была переключена`);
 		return sdk;
 	}
 
-	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.PARTNER]))
 	@Post(':id/sdk/ads/inter/toggle')
 	async toggleViewInterAds(@Param('id', ParseIntPipe) appId: number, @UserInfo() user: User): Promise<AppSdkEntity> {
+		await this.assertPartnerOwnsApp(appId, user);
 		const sdk = await this.appsService.toggleViewAds(appId, 'inter');
 		Logger.log(`[${user.username}] Inter реклама приложения ${appId} была переключена`);
 		return sdk;
 	}
 
-	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN]))
+	@UseGuards(JwtAuthGuard, new RoleGuard([UserRole.ADMIN, UserRole.PARTNER]))
 	@Post(':id/sdk/ads/native/toggle')
 	async toggleViewNativeAds(@Param('id', ParseIntPipe) appId: number, @UserInfo() user: User): Promise<AppSdkEntity> {
+		await this.assertPartnerOwnsApp(appId, user);
 		const sdk = await this.appsService.toggleViewAds(appId, 'native');
 		Logger.log(`[${user.username}] Native реклама приложения ${appId} была переключена`);
 		return sdk;
