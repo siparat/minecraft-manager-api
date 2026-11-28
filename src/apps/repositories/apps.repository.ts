@@ -77,13 +77,6 @@ export class AppsRepository {
 		});
 	}
 
-	findByPackageName(name: string): Promise<AppWithTranslations | null> {
-		return this.database.app.findUnique({
-			where: { packageName: name },
-			include: { translations: { select: { name: true, language: true } }, _count: { select: { mods: true } } }
-		});
-	}
-
 	findById(id: number): Promise<AppFullInfo | null> {
 		return this.database.app.findUnique({
 			where: { id },
