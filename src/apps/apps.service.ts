@@ -53,11 +53,6 @@ export class AppsService {
 			throw new BadRequestException(AppsErrorMessages.MISSING_TRANSLATIONS);
 		}
 
-		const existedApp = await this.appsRepository.findByPackageName(otherDto.packageName);
-		if (existedApp) {
-			throw new ConflictException(AppsErrorMessages.APP_ALREADY_EXISTS);
-		}
-
 		const translationEntities = translations.map((t) => new AppTranslationEntity(t));
 		const appEntity = new AppEntity({ ...otherDto, createdById }).setTranslations(translationEntities);
 		const app = await this.appsRepository.create(appEntity);
@@ -70,13 +65,6 @@ export class AppsService {
 			throw new NotFoundException(AppsErrorMessages.NOT_FOUND);
 		}
 		assertOwnsResource(actor, app.createdById);
-
-		if (otherDto.packageName) {
-			const existedApp = await this.appsRepository.findByPackageName(otherDto.packageName);
-			if (existedApp && appId !== existedApp.id) {
-				throw new ConflictException(AppsErrorMessages.APP_ALREADY_EXISTS);
-			}
-		}
 
 		if (translations) {
 			await this.updateTranslationsToApp(app, translations);
