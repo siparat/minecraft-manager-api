@@ -3,7 +3,7 @@ model App {
     order          Int              @default(0)
     createdAt      DateTime         @default(now())
     updatedAt      DateTime         @updatedAt
-    packageName    String           @unique
+    packageName    String
     status         AppStatus        @default(PLANNED)
     logo           String
     firebaseFile   String?
